@@ -1,0 +1,133 @@
+name: Build NCLR Waystones (.hmod)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+env:
+  # Must match NCLR's ABI 1 WASM std toolchain (rustc 1.99.1 commit 58cf8f9c35b355199727627d07ae34a4e2846d67)
+  RUST_TOOLCHAIN: "1.99.1"
+  NCLR_REPO: "https://github.com/NativeCraftLauncherRust/NCLR.git"
+
+jobs:
+  build-hmod:
+    name: Build & Verify ABI 1 WASM .hmod
+    # macOS arm64 matches the host architecture of NCLR's published horizon-wasm-std-1.99.1.wasm,
+    # avoiding cross-host symbol hash mismatches in Rust std generics.
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout mod repository
+        uses: actions/checkout@v4
+
+      - name: Validate mod resources & manifest offline
+        run: python3 scripts/validate_resources.py .
+
+      - name: Install Rust 1.99.1 + wasm32-unknown-unknown + rust-src
+        run: |
+          rustup toolchain install "${RUST_TOOLCHAIN}" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          rustup default "${RUST_TOOLCHAIN}"
+          rustc -vV
+
+      - name: Clone NCLR (shallow)
+        run: |
+          git clone --depth 1 --single-branch "${NCLR_REPO}" "${RUNNER_TEMP}/nclr"
+
+      - name: Prepare NCLR Horizon engine tree
+        id: prepare
+        run: |
+          cd "${RUNNER_TEMP}/nclr"
+          HORIZON_DIR="${RUNNER_TEMP}/horizon" bash scripts/prepare-horizon.sh
+          echo "horizon_dir=${RUNNER_TEMP}/horizon" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo target for cargo-horizon-mod & verifier
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ${{ runner.temp }}/horizon-target
+          key: nclr-tools-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.toml') }}
+          restore-keys: |
+            nclr-tools-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+
+      - name: Build cargo-horizon-mod and nclr-wasm-verify
+        run: |
+          export CARGO_TARGET_DIR="${RUNNER_TEMP}/horizon-target"
+          cargo +"${RUST_TOOLCHAIN}" build \
+            --manifest-path "${{ steps.prepare.outputs.horizon_dir }}/Cargo.toml" \
+            --profile fast \
+            -p cargo-horizon-mod \
+            -p horizon-mod-wasm --features release-verifier --bin nclr-wasm-verify
+
+      - name: Stage mod project & compile ABI 1 WASM .hmod
+        run: |
+          STAGE="${RUNNER_TEMP}/stage-waystones"
+          rm -rf "${STAGE}"
+          mkdir -p "${STAGE}"
+          rsync -a \
+            --exclude .git \
+            --exclude .github \
+            --exclude target \
+            --exclude dist \
+            --exclude scripts \
+            --exclude '*.hmod' \
+            ./ "${STAGE}/"
+
+          python3 - "${STAGE}/Cargo.toml" "${{ steps.prepare.outputs.horizon_dir }}/crates/horizon-mod-api" <<'PY'
+          import re, sys
+          from pathlib import Path
+          cargo_path = Path(sys.argv[1])
+          api_path = sys.argv[2]
+          text = cargo_path.read_text(encoding="utf-8")
+          text = re.sub(
+              r'horizon-mod-api\s*=\s*\{[^}]+\}',
+              f'horizon-mod-api = {{ path = "{api_path}" }}',
+              text,
+              count=1,
+          )
+          cargo_path.write_text(text, encoding="utf-8")
+          PY
+
+          TOOL="${RUNNER_TEMP}/horizon-target/fast/cargo-horizon-mod"
+          (
+            cd "${STAGE}"
+            unset CARGO_TARGET_DIR
+            export RUSTUP_TOOLCHAIN="${RUST_TOOLCHAIN}"
+            "${TOOL}" horizon-mod build --wasm
+          )
+
+          mkdir -p dist
+          cp "${STAGE}/target/horizon-mod/waystones.hmod" dist/waystones.hmod
+          ls -lh dist/waystones.hmod
+          shasum -a 256 dist/waystones.hmod | tee dist/SHA256SUMS.txt
+
+      - name: Verify .hmod against NCLR iOS WASM std (ABI 1)
+        run: |
+          VERIFIER="${RUNNER_TEMP}/horizon-target/fast/nclr-wasm-verify"
+          "${VERIFIER}" "${RUNNER_TEMP}/nclr/ios/wasm-std" --load-only dist/waystones.hmod
+
+      - name: Upload waystones.hmod artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: waystones-nclr-hmod
+          path: |
+            dist/waystones.hmod
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Attach .hmod to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/waystones.hmod
+            dist/SHA256SUMS.txt

@@ -1,0 +1,15 @@
+[package]
+name = "waystones"
+version = "26.4.0"
+edition = "2024"
+publish = false
+description = "Waystones 26.4 port for NCLR (Horizon ABI 1 WASM .hmod)"
+
+[dependencies]
+# Build against the NCLR prepared Horizon engine tree or NCLR SDK:
+# - Inside a prepared NCLR engine tree: path = "../../crates/horizon-mod-api" (or rewritten by build.py / CI)
+# - With NCLR SDK ABI 1:               path = ".horizon/sdk/api/crates/horizon-mod-api"
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+
+# Keep this mod isolated as its own workspace when staged under NCLR/Horizon.
+[workspace]
