@@ -35,8 +35,12 @@ jobs:
           rustc -vV
 
       - name: Clone NCLR (shallow)
+        id: nclr
         run: |
           git clone --depth 1 --single-branch "${NCLR_REPO}" "${RUNNER_TEMP}/nclr"
+          NCLR_SHA="$(git -C "${RUNNER_TEMP}/nclr" rev-parse --short HEAD)"
+          echo "sha=${NCLR_SHA}" >> "$GITHUB_OUTPUT"
+          echo "NCLR HEAD: ${NCLR_SHA}"
 
       - name: Prepare NCLR Horizon engine tree
         id: prepare
@@ -45,26 +49,43 @@ jobs:
           HORIZON_DIR="${RUNNER_TEMP}/horizon" bash scripts/prepare-horizon.sh
           echo "horizon_dir=${RUNNER_TEMP}/horizon" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Cargo target for cargo-horizon-mod & verifier
-        uses: actions/cache@v4
+      - name: Restore Cargo tools cache
+        id: cache-restore
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             ${{ runner.temp }}/horizon-target
-          key: nclr-tools-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.toml') }}
+          key: nclr-tools-v2-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ steps.nclr.outputs.sha }}
           restore-keys: |
-            nclr-tools-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
+            nclr-tools-v2-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
 
       - name: Build cargo-horizon-mod and nclr-wasm-verify
+        id: build-tools
         run: |
           export CARGO_TARGET_DIR="${RUNNER_TEMP}/horizon-target"
           cargo +"${RUST_TOOLCHAIN}" build \
             --manifest-path "${{ steps.prepare.outputs.horizon_dir }}/Cargo.toml" \
             --profile fast \
-            -p cargo-horizon-mod \
+            -p cargo-horizon-mod
+          cargo +"${RUST_TOOLCHAIN}" build \
+            --manifest-path "${{ steps.prepare.outputs.horizon_dir }}/Cargo.toml" \
+            --profile fast \
             -p horizon-mod-wasm --features release-verifier --bin nclr-wasm-verify
+          ls -lh "${CARGO_TARGET_DIR}/fast/cargo-horizon-mod" "${CARGO_TARGET_DIR}/fast/nclr-wasm-verify"
+
+      - name: Save Cargo tools cache
+        if: steps.build-tools.outcome == 'success' && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ${{ runner.temp }}/horizon-target
+          key: nclr-tools-v2-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ steps.nclr.outputs.sha }}
 
       - name: Stage mod project & compile ABI 1 WASM .hmod
         run: |
