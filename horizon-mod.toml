@@ -1,6 +1,6 @@
 id = "waystones"
 name = "Waystones"
-version = "26.4.0.1"
+version = "26.4.0"
 description = "Teleport back to activated waystones, sharestones, portstones, warp plates, scrolls and warp stones. Ported from BlayTheNinth's Waystones 26.4-26.4.0.1 to NCLR ABI 1 WASM (.hmod)."
 authors = ["BlayTheNinth", "NCLR Port"]
 license = "All Rights Reserved"
