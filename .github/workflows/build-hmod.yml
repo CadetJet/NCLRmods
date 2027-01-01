@@ -18,9 +18,7 @@ env:
 jobs:
   build-hmod:
     name: Build & Verify ABI 1 WASM .hmod
-    # macOS arm64 matches the host architecture of NCLR's published horizon-wasm-std-1.99.1.wasm,
-    # avoiding cross-host symbol hash mismatches in Rust std generics.
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 45
 
     steps:
@@ -108,7 +106,7 @@ jobs:
           mkdir -p dist
           cp "${STAGE}/target/horizon-mod/waystones.hmod" dist/waystones.hmod
           ls -lh dist/waystones.hmod
-          shasum -a 256 dist/waystones.hmod | tee dist/SHA256SUMS.txt
+          sha256sum dist/waystones.hmod | tee dist/SHA256SUMS.txt
 
       - name: Verify .hmod against NCLR iOS WASM std (ABI 1)
         run: |
