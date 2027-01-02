@@ -50,8 +50,13 @@ impl Hooks for WaystonesMod {
             );
         }
 
-        for &(block_id, item_key) in &keys.block_items {
-            r.item_part(item_key, WaystonesBlockItemPart { block_id });
+        for &(block_spec, item_key) in &keys.block_items {
+            r.item_part(
+                item_key,
+                WaystonesBlockItemPart {
+                    block_id: block_spec.id,
+                },
+            );
         }
 
         for (spec, &(_, item_key)) in catalog::ITEMS.iter().zip(keys.items.iter()) {
@@ -183,8 +188,8 @@ impl Hooks for WaystonesMod {
         ui::screen_char_typed_pre(host, event)
     }
 
-    fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
-        ui::client_tick_post(host);
+    fn client_tick_post(&self, host: &mut dyn ClientHost, event: &mut ClientTickPostEvent) {
+        ui::client_tick_post(host, server::tokens(), event);
     }
 }
 
