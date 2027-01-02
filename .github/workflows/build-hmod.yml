@@ -14,6 +14,8 @@ env:
   # Must match NCLR's ABI 1 WASM std toolchain (rustc 1.99.1 commit 58cf8f9c35b355199727627d07ae34a4e2846d67)
   RUST_TOOLCHAIN: "1.99.1"
   NCLR_REPO: "https://github.com/NativeCraftLauncherRust/NCLR.git"
+  # NCLR V2.5.6 target commit (ABI 1, Horizon pin 2da1c007, std c1d04e08…)
+  NCLR_REF: "db705a550a0d0b92df7b04a3f21105262c77c7f8"
 
 jobs:
   build-hmod:
@@ -34,11 +36,15 @@ jobs:
           rustup default "${RUST_TOOLCHAIN}"
           rustc -vV
 
-      - name: Clone NCLR (shallow)
+      - name: Clone NCLR at pinned client commit (shallow)
         id: nclr
         run: |
           rm -rf "${RUNNER_TEMP}/nclr"
-          git clone --depth 1 --single-branch "${NCLR_REPO}" "${RUNNER_TEMP}/nclr"
+          mkdir -p "${RUNNER_TEMP}/nclr"
+          git -C "${RUNNER_TEMP}/nclr" init -q
+          git -C "${RUNNER_TEMP}/nclr" remote add origin "${NCLR_REPO}"
+          git -C "${RUNNER_TEMP}/nclr" fetch --depth 1 origin "${NCLR_REF}"
+          git -C "${RUNNER_TEMP}/nclr" checkout -q FETCH_HEAD
           NCLR_SHA="$(git -C "${RUNNER_TEMP}/nclr" rev-parse --short HEAD)"
           echo "sha=${NCLR_SHA}" >> "$GITHUB_OUTPUT"
           echo "NCLR HEAD: ${NCLR_SHA}"
@@ -149,6 +155,32 @@ jobs:
           VERIFIER="${GITHUB_WORKSPACE}/.ci-cache/horizon-target/fast/nclr-wasm-verify"
           "${VERIFIER}" "${RUNNER_TEMP}/nclr/ios/wasm-std" --load-only dist/waystones.hmod
 
+      - name: Check package manifest, content and ABI export
+        run: |
+          TOOL="${GITHUB_WORKSPACE}/.ci-cache/horizon-target/fast/cargo-horizon-mod"
+          "${TOOL}" check dist/waystones.hmod --json | tee dist/check.json
+          python3 - <<'PY'
+          import zipfile
+          def uleb(d, p):
+              v = s = 0
+              while True:
+                  b = d[p]; p += 1; v |= (b & 0x7f) << s; s += 7
+                  if not b & 0x80: return v, p
+          with zipfile.ZipFile('dist/waystones.hmod') as z:
+              wasm = z.read('mod.wasm')
+          names = set(); p = 8
+          while p < len(wasm):
+              sec = wasm[p]; p += 1; size, p = uleb(wasm, p); end = p + size
+              if sec == 7:
+                  n, q = uleb(wasm, p)
+                  for _ in range(n):
+                      l, q = uleb(wasm, q); names.add(wasm[q:q+l].decode('utf-8','ignore')); q += l + 1
+                      _, q = uleb(wasm, q)
+              p = end
+          assert 'horizon_mod_abi' in names, 'missing horizon_mod_abi export'
+          print('ABI export ok: horizon_mod_abi')
+          PY
+
       - name: Upload waystones.hmod artifact
         uses: actions/upload-artifact@v4
         with:
@@ -156,6 +188,7 @@ jobs:
           path: |
             dist/waystones.hmod
             dist/SHA256SUMS.txt
+            dist/check.json
           if-no-files-found: error
 
       - name: Attach .hmod to GitHub Release (on tag push)
