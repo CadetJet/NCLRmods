@@ -1168,7 +1168,7 @@ pub fn handle_item_use(
                 action_bar(host, player, "双生羽毛尚未绑定（对传送石碑右键绑定）。");
                 return true;
             };
-            execute_teleport(host, *player, tid, ORIGIN_WAYSTONE, false);
+            execute_teleport(host, player, tid, ORIGIN_WAYSTONE, false);
             true
         }
         ItemKind::BlankScroll => {
