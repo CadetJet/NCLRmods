@@ -4,6 +4,19 @@
 
 > **关于版权与资源许可**：原版 Waystones 的贴图、模型、语言与配方资源版权归 BlayTheNinth 所有（`LICENSE_Waystones` 为 All Rights Reserved，其中 `returnScroll` 与 `warpStone` 图标基于 CC-BY-SA 3.0）。本移植工程仅用于个人学习与自用转换；如需公开分发，请先确认原作者许可。
 
+## 已验证构建（NCLR V2.5.6 / ABI 1）
+
+| 项目 | 值 |
+|---|---|
+| 产物 | `waystones.hmod`（约 4.3 MiB；SHA-256 以同目录 `SHA256SUMS.txt` / Actions 产物为准） |
+| 目标客户端 | NCLR V2.5.6（NCLR commit `db705a550a0d0b92df7b04a3f21105262c77c7f8`，Horizon pin `2da1c007`） |
+| 模组 ABI | 1（WASM 导出 `horizon_mod_abi`） |
+| 工具链 | rustc 1.99.1 (`58cf8f9c35b355199727627d07ae34a4e2846d67`)，`wasm32-unknown-unknown`，`horizon-wasm` profile |
+| 标准库链接 | `horizon-wasm-std-1.99.1.wasm` (`c1d04e08fb402134…`) |
+| 校验结果 | `nclr-wasm-verify`：`package linking, API and initialization passed for 1 packages` / `package registration passed for 1 packages`；`cargo-horizon-mod check`：`{"ok":true,...}`；`horizon_mod_abi` 导出存在 |
+
+> 验证范围：已完成 ABI/导入符号/清单/内容/资源与注册校验；当前环境没有 NCLR 客户端真机环境，因此未做设备内实际游玩回归测试。构建与校验由 GitHub Actions 工作流 `.github/workflows/build-hmod.yml` 在固定 NCLR V2.5.6 commit 上完成。
+
 ## 已移植内容
 
 ### 1. 资源与注册内容（完整 1:1 保留）
@@ -40,15 +53,16 @@
 ### 3. 与原版 Java Fabric 模组的已知差异
 - 未移植依赖 Balm / Lithostitched / Shogi 规则引擎 / JourneyMap 的第三方联动、原版村庄世界生成注入及方块实体自定义符文渲染器（改由方块状态 `seen` 光照与客户端末影粒子呈现激活效果）。
 - 绑定卷轴与共鸣碎片的绑定目标按玩家记录在存档数据中（不依赖自定义 Java DataComponent 序列化），因此多个绑定卷轴共享该玩家最近一次绑定的石碑目标。
+- 不读取原 Java Fabric 版的 `SavedData` 存档；移植版使用自己的 TSV 存档文件。从 Java 版切换过来时，已激活石碑列表需要重新激活。
 
 ## 如何编译为 `.hmod`
 
-NCLR 在 iOS 上加载的是针对 **Rust 1.99.1 (`58cf8f9c35b355199727627d07ae34a4e2846d67`)** 编译的 ABI 1 WASM `.hmod`，需要桌面环境（推荐 macOS arm64，与官方 `horizon-wasm-std-1.99.1.wasm` 宿主一致）或 GitHub Actions 完成编译。
+NCLR 在 iOS 上加载的是针对 **Rust 1.99.1 (`58cf8f9c35b355199727627d07ae34a4e2846d67`)** 编译的 ABI 1 WASM `.hmod`。需要使用桌面环境（GitHub Actions 或本机 macOS / Linux）完成编译；官方开发文档见 <https://nclauncher.top/docs/sdk/>。
 
 ### 方式一：GitHub Actions 一键自动编译（推荐）
 1. 将本目录推送到你自己的 GitHub 仓库（公开或私有均可）。
 2. 在仓库的 **Actions** 页选择 **Build NCLR Waystones (.hmod)**，点击 **Run workflow**（或推送代码/打 `v*` 标签自动触发）。
-3. 工作流会自动拉取 NCLR 引擎、`prepare-horizon.sh`、用 Rust 1.99.1 编译 `waystones.hmod`，并用 NCLR 的 `nclr-wasm-verify` 对照 `ios/wasm-std` 完成 ABI 1 链接校验。
+3. 工作流会拉取固定的 NCLR V2.5.6 commit (`db705a550…`)、`prepare-horizon.sh`、用 Rust 1.99.1 编译 `waystones.hmod`，用 NCLR 的 `nclr-wasm-verify` 对照 `ios/wasm-std` 完成 ABI 1 链接校验，并执行 `cargo-horizon-mod check` 与 `horizon_mod_abi` 导出检查。
 4. 构建完成后，在 Actions 的 **Artifacts** 中下载 `waystones-nclr-hmod` 即可得到 `waystones.hmod`。
 
 ### 方式二：本机 macOS / Linux 编译
@@ -56,8 +70,11 @@ NCLR 在 iOS 上加载的是针对 **Rust 1.99.1 (`58cf8f9c35b355199727627d07ae3
 # 安装工具链
 rustup toolchain install 1.99.1 --profile minimal --component rust-src --target wasm32-unknown-unknown
 
-# 克隆 NCLR 仓库后执行构建与校验
-git clone --depth 1 https://github.com/NativeCraftLauncherRust/NCLR.git ~/NCLR
+# 获取与 NCLR V2.5.6 对应的 NCLR 仓库提交，然后执行构建与校验
+mkdir -p ~/NCLR && git -C ~/NCLR init -q
+git -C ~/NCLR remote add origin https://github.com/NativeCraftLauncherRust/NCLR.git
+git -C ~/NCLR fetch --depth 1 origin db705a550a0d0b92df7b04a3f21105262c77c7f8
+git -C ~/NCLR checkout -q FETCH_HEAD
 NCLR_DIR=~/NCLR bash scripts/build-local.sh
 ```
 构建产物将输出至 `dist/waystones.hmod`。
